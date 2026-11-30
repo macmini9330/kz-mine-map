@@ -284,6 +284,7 @@
     if(o.elevation) h += kv("标高/深度", o.elevation);
     if(o.coord_raw) h += kv("原始坐标", o.coord_raw);
     if(o.lat!=null) h += kv("坐标", o.lat.toFixed(5)+"N / "+o.lon.toFixed(5)+"E");
+    if(o.bnd_info) h += kv("边界数据", o.bnd_info);
     if(o.area)    h += kv("范围/面积", o.area);
     if(o.relative) h += kv("相对位置", o.relative);
     if(o.source)  h += kv("资料来源", o.source);
@@ -302,10 +303,13 @@
       fillColor:"#3b9dff", fillOpacity:.16, dashArray:"6,4"
     }).addTo(LAYER.bnd);
     poly.bindPopup(popupHtml({
-      name:b.name, category:"矿权区边界", coord_raw:b.note,
-      area:b.point_count+" 个拐点", relative:"多边形中心 "+b.center[0].toFixed(4)+"N / "+b.center[1].toFixed(4)+"E",
+      name:b.name, category:"矿权区边界",
+      bnd_info:b.note,
+      point_count:b.point_count,
+      relative:"多边形中心 "+b.center[0].toFixed(4)+"N / "+b.center[1].toFixed(4)+"E",
+      note:b.warn || null,
       source:"位置信息汇总 表2"
-    }, {color:"#3b9dff"}), {maxWidth:340});
+    }, {color:"#3b9dff"}), {maxWidth:360});
     poly.on("mouseover", function(){ this.setStyle({fillOpacity:.30, weight:3}); });
     poly.on("mouseout",  function(){ this.setStyle({fillOpacity:.16, weight:2.2}); });
     bndPolys.push(poly);
@@ -458,7 +462,16 @@
   }
 
   var LAYER_SUPP = L.layerGroup().addTo(map);
+  // 弹窗打开期间禁止重建聚合：
+  // Leaflet 的 popup 默认 autoPan，弹窗贴边时会自动平移地图 → 触发 moveend
+  // → redraw 的 clearLayers 把带弹窗的标记移出地图 → 弹窗随即消失。
+  function popupIsOpen(){
+    if(!focusEntry) return false;
+    var m = focusEntry.m;
+    try { return !!(m && m.isPopupOpen && m.isPopupOpen()); } catch(e){ return false; }
+  }
   function redraw(){
+    if(popupIsOpen()) return;      // 正在看卡片，先不动图层
     declutter(ptMks, LAYER.pt, "pt");
     declutter(portalMks, LAYER.portal, "portal");
     declutter(suppMks, LAYER_SUPP, "pt");
