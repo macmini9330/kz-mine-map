@@ -295,6 +295,7 @@
   }
 
   // ---------- 画矿权区多边形 ----------
+  var bndPolys = [];
   (window.DATA_BOUNDARIES||[]).forEach(function(b){
     var poly = L.polygon(b.points, {
       color:"#4fb0ff", weight:2.2, opacity:.95,
@@ -307,6 +308,7 @@
     }, {color:"#3b9dff"}), {maxWidth:340});
     poly.on("mouseover", function(){ this.setStyle({fillOpacity:.30, weight:3}); });
     poly.on("mouseout",  function(){ this.setStyle({fillOpacity:.16, weight:2.2}); });
+    bndPolys.push(poly);
   });
 
   // ---------- 画洞口（最上层，脉冲）----------
@@ -405,6 +407,10 @@
   function declutter(items, layer, style){
     layer.clearLayers();
     var groups = [], used = {};
+    // 侧栏正在聚焦的对象：强制单独显示，不参与聚合
+    for(var f=0; f<items.length; f++){
+      if(items[f].__focus){ groups.push([f]); used[f] = true; }
+    }
     for(var i=0;i<items.length;i++){
       if(used[i]) continue;
       var pi = map.latLngToContainerPoint(items[i].m.getLatLng());
@@ -515,40 +521,57 @@
     listEl.innerHTML = html;
   }
 
+  // 同一时刻只保留一个「从聚合中摘出」的聚焦对象
+  var focusEntry = null;
+  function clearFocus(){
+    if(focusEntry){ focusEntry.__focus = false; focusEntry = null; redraw(); }
+  }
+
   listEl.addEventListener("click", function(e){
     var it = e.target.closest(".it");
     if(!it || it.classList.contains("nocoord")) return;
     var kind = it.dataset.kind, i = +it.dataset.i;
-    // 统一：飞到位并等 moveend（聚合重算完成）后再开弹窗
-    function flyAndOpen(lat, lon, zoom, mk){
+    function flyAndOpen(lat, lon, zoom, mk, entry){
       var z = Math.min(zoom, 16);
-      var open = function(){
-        setTimeout(function(){
-          if(map.hasLayer(mk)){ mk.openPopup(); return; }
-          var z2 = Math.min(z + 2, 16);
-          map.once("moveend", function(){
-            setTimeout(function(){ if(map.hasLayer(mk)) mk.openPopup(); }, 150);
-          });
-          map.setView([lat, lon], z2);
-        }, 150);
+      // 把目标标记从聚合里摘出来，这样任何缩放级别它都是独立可见的
+      clearFocus();
+      if(entry){ entry.__focus = true; focusEntry = entry; redraw(); }
+
+      var opened = false;
+      var doOpen = function(){
+        if(opened) return;
+        if(map.hasLayer(mk)){ opened = true; mk.openPopup(); }
       };
-      map.once("moveend", open);
-      map.flyTo([lat, lon], z, {duration: .7});
-      // 兜底：若 flyTo 未产生位移（已在该位置），手动触发一次
-      setTimeout(function(){ if(!map.hasLayer(mk)) open(); }, 1100);
+      map.once("moveend", doOpen);
+      map.flyTo([lat, lon], z, {duration: .6});
+      // 兜底：若已在目标位置、不产生 moveend，也要开
+      setTimeout(doOpen, 750);
+
+      mk.off("popupclose.focus");
+      mk.on("popupclose.focus", function(){
+        setTimeout(clearFocus, 60);
+      });
     }
     if(kind === "portal"){
       var x = portalMks[i];
-      flyAndOpen(x.o.lat, x.o.lon, 14, x.m);
+      flyAndOpen(x.o.lat, x.o.lon, 15, x.m, x);
     } else if(kind === "bnd"){
       var b = DATA_BOUNDARIES[i];
+      var poly = bndPolys[i];
+      var openedB = false;
+      var openB = function(){
+        if(openedB) return;
+        if(poly && map.hasLayer(poly)){ openedB = true; poly.openPopup(); }
+      };
+      map.once("moveend", openB);
       map.flyToBounds(L.latLngBounds(b.points), {padding:[50,50], duration:.7});
+      setTimeout(openB, 800);
     } else if(kind === "supp"){
       var s = suppMks[i];
-      flyAndOpen(s.o.lat, s.o.lon, 12, s.m);
+      flyAndOpen(s.o.lat, s.o.lon, 12, s.m, s);
     } else {
       var p = ptMks[i];
-      flyAndOpen(p.o.lat, p.o.lon, 13, p.m);
+      flyAndOpen(p.o.lat, p.o.lon, 13, p.m, p);
     }
   });
 
