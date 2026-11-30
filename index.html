@@ -523,55 +523,57 @@
 
   // 同一时刻只保留一个「从聚合中摘出」的聚焦对象
   var focusEntry = null;
-  function clearFocus(){
-    if(focusEntry){ focusEntry.__focus = false; focusEntry = null; redraw(); }
+  function clearFocus(only){
+    if(!focusEntry) return;
+    if(only && focusEntry !== only) return;   // 已被新的点击取代，别误清
+    focusEntry.__focus = false;
+    focusEntry = null;
+    redraw();
+  }
+
+  // 无动画跳转 + 同步重算聚合 + 立即开窗。
+  // 不用 flyTo/轮询：动画期间 redraw 的 clearLayers 会把带弹窗的标记移出地图，
+  // 造成弹窗闪现即关；连续快速点击还会产生回调竞态。
+  function gotoAndOpen(lat, lon, zoom, mk, entry){
+    clearFocus();                                  // 无条件清掉上一个焦点
+    if(entry){ entry.__focus = true; focusEntry = entry; }
+    map.setView([lat, lon], Math.min(zoom, 16), {animate: false});
+    redraw();                                      // 同步重建，setView 的 moveend 已触发过一次
+    if(map.hasLayer(mk)) mk.openPopup();
+    mk.off("popupclose.focus");
+    mk.on("popupclose.focus", function(){
+      setTimeout(function(){ clearFocus(entry); }, 80);
+    });
+  }
+
+  function boundsAndOpen(bounds, poly, entry){
+    clearFocus();
+    if(entry){ entry.__focus = true; focusEntry = entry; }
+    map.fitBounds(bounds, {animate: false, padding: [40, 40]});
+    redraw();
+    if(map.hasLayer(poly)) poly.openPopup();
+    poly.off("popupclose.focus");
+    poly.on("popupclose.focus", function(){
+      setTimeout(function(){ clearFocus(entry); }, 80);
+    });
   }
 
   listEl.addEventListener("click", function(e){
     var it = e.target.closest(".it");
     if(!it || it.classList.contains("nocoord")) return;
     var kind = it.dataset.kind, i = +it.dataset.i;
-    function flyAndOpen(lat, lon, zoom, mk, entry){
-      var z = Math.min(zoom, 16);
-      // 把目标标记从聚合里摘出来，这样任何缩放级别它都是独立可见的
-      clearFocus();
-      if(entry){ entry.__focus = true; focusEntry = entry; redraw(); }
-
-      var opened = false;
-      var doOpen = function(){
-        if(opened) return;
-        if(map.hasLayer(mk)){ opened = true; mk.openPopup(); }
-      };
-      map.once("moveend", doOpen);
-      map.flyTo([lat, lon], z, {duration: .6});
-      // 兜底：若已在目标位置、不产生 moveend，也要开
-      setTimeout(doOpen, 750);
-
-      mk.off("popupclose.focus");
-      mk.on("popupclose.focus", function(){
-        setTimeout(clearFocus, 60);
-      });
-    }
     if(kind === "portal"){
       var x = portalMks[i];
-      flyAndOpen(x.o.lat, x.o.lon, 15, x.m, x);
+      gotoAndOpen(x.o.lat, x.o.lon, 15, x.m, x);
     } else if(kind === "bnd"){
       var b = DATA_BOUNDARIES[i];
-      var poly = bndPolys[i];
-      var openedB = false;
-      var openB = function(){
-        if(openedB) return;
-        if(poly && map.hasLayer(poly)){ openedB = true; poly.openPopup(); }
-      };
-      map.once("moveend", openB);
-      map.flyToBounds(L.latLngBounds(b.points), {padding:[50,50], duration:.7});
-      setTimeout(openB, 800);
+      boundsAndOpen(L.latLngBounds(b.points), bndPolys[i], null);
     } else if(kind === "supp"){
       var s = suppMks[i];
-      flyAndOpen(s.o.lat, s.o.lon, 12, s.m, s);
+      gotoAndOpen(s.o.lat, s.o.lon, 12, s.m, s);
     } else {
       var p = ptMks[i];
-      flyAndOpen(p.o.lat, p.o.lon, 13, p.m, p);
+      gotoAndOpen(p.o.lat, p.o.lon, 13, p.m, p);
     }
   });
 
